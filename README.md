@@ -1,5 +1,80 @@
 # Meridian AI
 
+## Project summary
+
+Meridian AI is a web app for Aldermoor Industries. Aldermoor is headquartered in Germany and builds machines that fill and pack bottles and boxes. It buys machine parts from suppliers around the world, so each purchase needs checks on supplier risk, tax, currency and accounting. The app does two jobs with AI:
+
+1. **Ask questions about your documents.** Upload policy PDFs, contracts or reports, then ask in plain English. Answers come only from the uploaded text.
+2. **Audit a purchase before payment.** Paste a purchase request. Three specialist agents check risk and compliance, tax and treasury, and finance and control. A CFO step writes one memo with a decision: approved to pay, conditional hold, or rejected.
+
+### What problem it solves
+
+- Reviews are slow, because each department waits for someone to check the request.
+- Each department's rules are hidden in long PDFs, so two buyers can get different answers to the same question.
+- There is no trail of why a purchase was approved, which matters when an auditor asks.
+- A missed check can cause legal problems, treat an asset as a running cost, or accept an off-market exchange rate.
+
+### Who uses it
+
+- **Buyer:** submits purchase requests and reads the audit memo.
+- **Policy owner:** uploads the policy documents.
+- **Anyone:** asks what the policies say, in plain English.
+- **Developers and IT:** watch the system status and logs.
+
+### Decision rules
+
+| Check | Rule |
+|---|---|
+| Sanctions | A match on a sanctions list is a RED ALERT, and the verdict is rejected. |
+| Credit score | 75 or more is low risk. 50–74 needs a deposit or a letter of credit. Below 50 escalates to the CFO. |
+| Tax and duty | German import VAT of 19%, plus customs duty by tariff code. |
+| Exchange rate | The quoted rate must be within 5% of the market rate. A larger gap is an FX ALERT, and the verdict is a conditional hold. |
+| Asset or running cost | Each purchase is classed as CapEx or OpEx. |
+| Approval | Above €250,000 needs the department head. Above €1,000,000 needs the CFO and the management board. |
+
+Example outcomes:
+- **Approved to pay:** 20 spare servo motors, €38,000, well-known supplier, exchange rate within 5%.
+- **Conditional hold:** 200 PLC controllers, €480,000, fictional supplier, quoted rate 163.5 JPY per EUR. This triggers an FX alert, a high credit risk and the €250,000 approval threshold.
+- **Rejected:** the same order from a sanctioned supplier. This is a RED ALERT on the sanctions list.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    U["Browser"] -->|HTTPS| FE["React frontend<br/>4 tabs"]
+    FE -->|"/api"| API["FastAPI server"]
+    API --> RAG["Document helper<br/>RAG Q&A"]
+    API --> AG["Audit helper<br/>3 specialists + CFO"]
+    RAG --> EMB["Embeddings<br/>Gemini API or Vertex AI"]
+    RAG --> VS[("Vector store<br/>Chroma or Vertex AI Vector Search")]
+    RAG --> DS[("Document store<br/>disk or Cloud Storage")]
+    RAG --> LLM["Gemini model"]
+    AG --> LLM
+    AG --> FX["Frankfurter FX API<br/>live rate"]
+```
+
+The diagram shows local and cloud mode together. Phase 8 lists which service each mode uses.
+
+### The six parts
+
+| Part | What it covers | Where in the code |
+|---|---|---|
+| 1. Find the right rule | Document Q&A (RAG) | `backend/rag/` |
+| 2. Decide by written rules | Agents, prompts and tools | `backend/agent/` |
+| 3. Make it trustworthy | Logging and tests | `backend/logger/`, `backend/tests/` |
+| 4. Check from several angles | Three specialists and the CFO memo | `backend/agent/` |
+| 5. Let people use it | API and web app | `backend/api/`, `frontend/` |
+| 6. Reach other people | Docker and deployment | `Dockerfile`, `.github/workflows/deploy.yml` |
+
+### Limits
+
+- There is no sign-in. Anyone with the web address can use the app, so use only fictional documents.
+- AI wording changes between runs. Rely on the decision lines, not the exact wording.
+- Document Q&A and the audit are separate. The audit does not read uploaded documents.
+- Sanctions, credit and tax checks use the model's built-in knowledge. Only the exchange rate is live data.
+- Upload history is kept in server memory and resets when the server restarts.
+- Only text PDFs work. Scanned, image-only PDFs do not.
+
 ## Project phases
 
 Phases 1 and 2 run in the local Meridian AI backend. Phase 1 provides local PDF question answering, and Phase 2 adds the procurement audit agents. Phase 2 still requires configured model access and uses the Frankfurter API for exchange-rate validation when available. Phase 3 focuses on unit tests for the agent, RAG, and API endpoint code. Phase 4 adds centralized structured logging and monitoring support. Phase 5 adds custom exceptions for expected configuration and document-ingestion failures.

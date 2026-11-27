@@ -1,0 +1,60 @@
+name: Scale Down GCP (manual)
+
+# Run by hand from the Actions tab. It never runs on a push.
+on:
+  workflow_dispatch:
+
+# Same group as deploy.yml, so a scale-down never runs at the same time as a deploy.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: us-central1
+  SERVICE_NAME: meridian-ai-cloud-run
+  ENDPOINT_NAME: meridian-ai-docs-endpoint
+
+jobs:
+  scale-down:
+    name: Undeploy index and scale down Cloud Run
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS_JSON }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      # Removing the deployed index stops the hourly Vector Search charge.
+      # The endpoint and index are kept, so running deploy.yml again redeploys the index.
+      - name: Undeploy the index from the endpoint
+        run: |
+          ENDPOINT_ID=$(gcloud ai index-endpoints list --region=${{ env.REGION }} --format="value(name)" --filter="displayName=${{ env.ENDPOINT_NAME }}" --limit=1)
+          if [ -z "$ENDPOINT_ID" ]; then
+            echo "No endpoint named ${{ env.ENDPOINT_NAME }}. Nothing to undeploy."
+            exit 0
+          fi
+
+          DEPLOYED_ID=$(gcloud ai index-endpoints describe "$ENDPOINT_ID" --region=${{ env.REGION }} --format="value(deployedIndexes.id)" | head -1)
+          if [ -z "$DEPLOYED_ID" ]; then
+            echo "No index is deployed on the endpoint. Nothing to undeploy."
+            exit 0
+          fi
+
+          echo "Undeploying $DEPLOYED_ID from $ENDPOINT_ID..."
+          gcloud ai index-endpoints undeploy-index "$ENDPOINT_ID" --deployed-index-id="$DEPLOYED_ID" --region=${{ env.REGION }} --quiet
+
+      # Cap Cloud Run at one instance. With the minimum at 0, the service costs nothing while idle.
+      - name: Scale Cloud Run down
+        run: |
+          if gcloud run services describe ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} >/dev/null 2>&1; then
+            gcloud run services update ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} --min-instances=0 --max-instances=1
+          else
+            echo "Cloud Run service ${{ env.SERVICE_NAME }} not found. Nothing to scale."
+          fi

@@ -331,3 +331,63 @@ for ROLE in roles/aiplatform.user roles/storage.objectAdmin \
 gcloud projects delete YOUR_PROJECT_ID
 
 
+
+
+-------- clean up (billable items first, then key and secret) ---------
+
+# 1. Remove the deployed index from the endpoint (stops the hourly charge)
+gcloud ai index-endpoints undeploy-index 7087370588783640576 --deployed-index-id=deployed_meridian_ai_docs --region=us-central1
+
+# 2. Delete the Vector Search endpoint
+gcloud ai index-endpoints delete 7087370588783640576 --region=us-central1
+
+# 3. Delete the Vector Search index (stored data)
+gcloud ai indexes delete 4115082795649335296 --region=us-central1
+
+# 4. Delete the container image repository (gcr.io) and all images in it
+gcloud artifacts repositories delete gcr.io --location=us --quiet
+
+# 5. Delete the staging bucket (PDFs, placeholder file, chunk text, logs)
+gcloud storage rm -r gs://$(gcloud config get-value project)-vector-staging
+
+# 6. Delete the Cloud Build bucket (source archives)
+gcloud storage rm -r gs://$(gcloud config get-value project)_cloudbuild
+
+# 7. Delete the GOOGLE_API_KEY entry in Secret Manager only (the Gemini key in AI Studio is not affected)
+gcloud secrets delete GOOGLE_API_KEY --quiet
+
+# 8. Find the github-deployer key ID (needed for step 9)
+gcloud iam service-accounts keys list --iam-account=github-deployer@$(gcloud config get-value project).iam.gserviceaccount.com --managed-by=user
+
+# 9. Delete the github-deployer key (revokes the key copied into the Cloud Build bucket). Replace KEY_ID with the ID from step 8.
+gcloud iam service-accounts keys delete KEY_ID --iam-account=github-deployer@$(gcloud config get-value project).iam.gserviceaccount.com --quiet
+
+
+---
+
+# 1. Remove the deployed index from the endpoint (stops the hourly charge)
+gcloud ai index-endpoints undeploy-index 7087370588783640576 --deployed-index-id=deployed_meridian_ai_docs --region=us-central1
+
+# 2. Delete the Vector Search endpoint
+gcloud ai index-endpoints delete 7087370588783640576 --region=us-central1
+
+# 3. Delete the Vector Search index (stored data)
+gcloud ai indexes delete 4115082795649335296 --region=us-central1
+
+# 4. Delete the container image repository (gcr.io) and all images in it
+gcloud artifacts repositories delete gcr.io --location=us --quiet
+
+# 5. Delete the staging bucket (PDFs, placeholder file, chunk text, logs)
+gcloud storage rm -r gs://$(gcloud config get-value project)-vector-staging
+
+# 6. Delete the Cloud Build bucket (source archives)
+gcloud storage rm -r gs://$(gcloud config get-value project)_cloudbuild
+
+# 7. Delete the Gemini API key secret
+gcloud secrets delete GOOGLE_API_KEY --quiet
+
+# 8. Find the github-deployer key ID (needed for step 9)
+gcloud iam service-accounts keys list --iam-account=github-deployer@$(gcloud config get-value project).iam.gserviceaccount.com --managed-by=user
+
+# 9. Delete the github-deployer key (revokes the key copied into the Cloud Build bucket). Replace KEY_ID with the ID from step 8.
+gcloud iam service-accounts keys delete KEY_ID --iam-account=github-deployer@$(gcloud config get-value project).iam.gserviceaccount.com --quiet

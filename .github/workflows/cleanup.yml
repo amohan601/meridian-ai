@@ -1,0 +1,98 @@
+name: Clean up GCP (manual, deletes resources)
+
+# Run by hand from the Actions tab. It never runs on a push.
+# The job deletes resources permanently, so it only runs if you type DELETE in the confirm box.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DELETE to remove the billable resources, buckets, images, secret and deployer key'
+        required: true
+        default: ''
+
+# Same group as deploy.yml, so a clean-up never runs at the same time as a deploy.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  REGION: us-central1
+  SERVICE_NAME: meridian-ai-cloud-run
+  ENDPOINT_NAME: meridian-ai-docs-endpoint
+  INDEX_NAME: meridian-ai-docs-production
+  DEPLOYER_SA: github-deployer@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+jobs:
+  cleanup:
+    name: Delete billable resources, buckets, images, secret and key
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm == 'DELETE'
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_CREDENTIALS_JSON }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      # 1-3. Billable Vector Search items: undeploy the index, then delete the endpoint and the index.
+      - name: Remove the Vector Search endpoint and index
+        run: |
+          ENDPOINT_ID=$(gcloud ai index-endpoints list --region=${{ env.REGION }} --format="value(name)" --filter="displayName=${{ env.ENDPOINT_NAME }}" --limit=1)
+          if [ -n "$ENDPOINT_ID" ]; then
+            DEPLOYED_ID=$(gcloud ai index-endpoints describe "$ENDPOINT_ID" --region=${{ env.REGION }} --format="value(deployedIndexes.id)" | head -1)
+            if [ -n "$DEPLOYED_ID" ]; then
+              gcloud ai index-endpoints undeploy-index "$ENDPOINT_ID" --deployed-index-id="$DEPLOYED_ID" --region=${{ env.REGION }} --quiet
+            fi
+            gcloud ai index-endpoints delete "$ENDPOINT_ID" --region=${{ env.REGION }} --quiet
+          else
+            echo "No endpoint named ${{ env.ENDPOINT_NAME }}."
+          fi
+
+          INDEX_ID=$(gcloud ai indexes list --region=${{ env.REGION }} --format="value(name)" --filter="displayName=${{ env.INDEX_NAME }}" --limit=1)
+          if [ -n "$INDEX_ID" ]; then
+            gcloud ai indexes delete "$INDEX_ID" --region=${{ env.REGION }} --quiet
+          else
+            echo "No index named ${{ env.INDEX_NAME }}."
+          fi
+
+      # 4. Container images: delete the gcr.io repository and every image in it.
+      - name: Delete the gcr.io image repository
+        run: |
+          gcloud artifacts repositories delete gcr.io --location=us --quiet || echo "gcr.io repository not found."
+
+      # 5-6. Buckets: staging (PDFs, placeholder file, chunk text, logs) and Cloud Build (source archives).
+      - name: Delete the storage buckets
+        run: |
+          gcloud storage rm -r "gs://${PROJECT_ID}-vector-staging" || echo "Staging bucket not found."
+          gcloud storage rm -r "gs://${PROJECT_ID}_cloudbuild" || echo "Cloud Build bucket not found."
+
+      # 7. Secret Manager entry only. The Gemini API key in AI Studio is not affected.
+      - name: Delete the GOOGLE_API_KEY secret
+        run: |
+          gcloud secrets delete GOOGLE_API_KEY --quiet || echo "Secret not found."
+
+      # Cloud Run: scale to zero rather than delete, so the service can be redeployed quickly.
+      - name: Scale Cloud Run to zero
+        run: |
+          if gcloud run services describe ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} >/dev/null 2>&1; then
+            gcloud run services update ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} --min-instances=0 --max-instances=1
+          else
+            echo "Cloud Run service not found."
+          fi
+
+      # 8-9. Revoke the deployer key. This runs last, because it is the key this job signs in with.
+      - name: Revoke the github-deployer key
+        run: |
+          KEY_IDS=$(gcloud iam service-accounts keys list --iam-account="${{ env.DEPLOYER_SA }}" --managed-by=user --format="value(name.basename())")
+          if [ -z "$KEY_IDS" ]; then
+            echo "No user-managed keys found."
+          fi
+          for KEY_ID in $KEY_IDS; do
+            gcloud iam service-accounts keys delete "$KEY_ID" --iam-account="${{ env.DEPLOYER_SA }}" --quiet
+          done

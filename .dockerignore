@@ -11,6 +11,7 @@ github-deployer-key.json
 *-key.json
 credentials.json
 init_embeddings.json
+gha-creds-*.json
 
 # Git
 .git/

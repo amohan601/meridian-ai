@@ -72,6 +72,11 @@ jobs:
           gcloud storage rm -r "gs://${PROJECT_ID}-vector-staging" || echo "Staging bucket not found."
           gcloud storage rm -r "gs://${PROJECT_ID}_cloudbuild" || echo "Cloud Build bucket not found."
 
+          # Cloud Build's build-log bucket. Its exact name varies, so find every bucket whose name contains "cloudbuild-logs".
+          for BUCKET in $(gcloud storage buckets list --format="value(name)" | grep -i "cloudbuild-logs" || true); do
+            gcloud storage rm -r "gs://${BUCKET}" || echo "Could not delete ${BUCKET}."
+          done
+
       # 7. Secret Manager entry only. The Gemini API key in AI Studio is not affected.
       - name: Delete the GOOGLE_API_KEY secret
         run: |

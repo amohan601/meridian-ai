@@ -17,7 +17,7 @@ env:
 
 jobs:
   scale-down:
-    name: Undeploy index and scale down Cloud Run
+    name: Undeploy index and delete Cloud Run service
     runs-on: ubuntu-latest
 
     steps:
@@ -50,11 +50,11 @@ jobs:
           echo "Undeploying $DEPLOYED_ID from $ENDPOINT_ID..."
           gcloud ai index-endpoints undeploy-index "$ENDPOINT_ID" --deployed-index-id="$DEPLOYED_ID" --region=${{ env.REGION }} --quiet
 
-      # Cap Cloud Run at one instance. With the minimum at 0, the service costs nothing while idle.
-      - name: Scale Cloud Run down
+      # Delete the Cloud Run service, so its public URL stops answering. Redeploying creates it again with a new URL.
+      - name: Delete the Cloud Run service
         run: |
           if gcloud run services describe ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} >/dev/null 2>&1; then
-            gcloud run services update ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} --min-instances=0 --max-instances=1
+            gcloud run services delete ${{ env.SERVICE_NAME }} --region=${{ env.REGION }} --quiet
           else
-            echo "Cloud Run service ${{ env.SERVICE_NAME }} not found. Nothing to scale."
+            echo "Cloud Run service ${{ env.SERVICE_NAME }} not found. Nothing to delete."
           fi

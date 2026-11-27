@@ -22,7 +22,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background flex">
       {/* Sidebar */}
-      <aside className="w-[260px] shrink-0 border-r border-border bg-card/60 backdrop-blur flex flex-col">
+      <aside className="w-[260px] shrink-0 border-r border-border bg-zinc-100 backdrop-blur flex flex-col">
         {/* Logo */}
         <div className="px-5 pt-6 pb-5">
           <div className="flex items-center gap-3">
